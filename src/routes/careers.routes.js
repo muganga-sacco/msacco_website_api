@@ -24,6 +24,11 @@ const appUpload = multer({
   },
 });
 
+// Admin — must come before /:id param routes
+router.get("/applications",      protect, editorOrAdmin, ctrl.getApplications);
+router.get("/applications/:id",  protect, editorOrAdmin, ctrl.getApplication);
+router.delete("/applications/:id", protect, adminOnly,     ctrl.removeApplication);
+
 // Public
 router.get("/",    ctrl.getAll);
 router.get("/:id", ctrl.getOne);
