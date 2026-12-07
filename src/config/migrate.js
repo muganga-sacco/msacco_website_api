@@ -436,8 +436,26 @@ const migrate = async () => {
         reference_3_email   VARCHAR(200),
         reference_3_phone   VARCHAR(20),
         other_docs_url      VARCHAR(500),
+        id_file_name        VARCHAR(500),
+        cv_file_name        VARCHAR(500),
+        academic_file_name  VARCHAR(500),
+        cover_letter_name   VARCHAR(500),
+        other_docs_name     VARCHAR(500),
         created_at          TIMESTAMPTZ DEFAULT NOW()
       );
+    `);
+
+    // ── Job Applications: add cover_letter_url (idempotent for existing tables) ──
+    await client.query(`ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS cover_letter_url VARCHAR(500)`);
+
+    // ── Job Applications: add original file name columns (idempotent) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ADD COLUMN IF NOT EXISTS id_file_name       VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS cv_file_name       VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS academic_file_name VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS cover_letter_name  VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS other_docs_name    VARCHAR(500);
     `);
 
     // ── DIGITAL SERVICES ───────────────────────────────────────

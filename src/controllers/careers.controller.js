@@ -1,5 +1,7 @@
+const path = require("path");
+const fs   = require("fs");
 const { query } = require("../config/db");
-const { success, created, notFound, paginated } = require("../utils/response");
+const { success, created, notFound, badRequest, paginated } = require("../utils/response");
 const { paginate, buildPagination } = require("../utils/pagination");
 
 // GET /api/careers
@@ -35,6 +37,68 @@ const getOne = async (req, res, next) => {
     if (!result.rows.length) return notFound(res, "Job not found");
     return success(res, result.rows[0]);
   } catch (err) { next(err); }
+};
+
+// GET /api/careers/applications — admin list of applicants
+const getApplications = async (req, res, next) => {
+  try {
+    const { career_id, page = 1, limit = 10 } = req.query;
+    const { offset, limit: lim, page: p } = paginate(page, limit);
+
+    const conditions = [];
+    const params = [];
+    let i = 1;
+
+    if (career_id) { conditions.push(`ja.career_id = $${i++}`); params.push(career_id); }
+
+    const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const count = await query(`SELECT COUNT(*) FROM job_applications ja ${where}`, params);
+
+    params.push(lim, offset);
+    const result = await query(
+      `SELECT ja.*,
+              c.title          AS job_title,
+              c.department     AS job_department,
+              c.employment_type AS job_employment_type,
+              c.location       AS job_location
+         FROM job_applications ja
+         LEFT JOIN careers c ON c.id = ja.career_id
+         ${where}
+         ORDER BY ja.created_at DESC
+         LIMIT $${i++} OFFSET $${i}`,
+      params
+    );
+    return paginated(res, result.rows, buildPagination(count.rows[0].count, p, lim));
+  } catch (err) { next(err); }
+};
+
+// GET /api/careers/applications/:id — single application
+const getApplication = async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT ja.*,
+              c.title          AS job_title,
+              c.department     AS job_department,
+              c.employment_type AS job_employment_type,
+              c.location       AS job_location
+         FROM job_applications ja
+         LEFT JOIN careers c ON c.id = ja.career_id
+         WHERE ja.id = $1`,
+      [req.params.id]
+    );
+    if (!result.rows.length) return notFound(res, "Application not found");
+    return success(res, result.rows[0]);
+  } catch (err) { next(err); }
+};
+
+// Delete an uploaded file from disk (best-effort, never throws on missing files)
+const deleteApplicationFile = (fileUrl) => {
+  if (!fileUrl) return;
+  try {
+    const filename = path.basename(fileUrl);
+    const fullPath = path.join(__dirname, "..", "..", "uploads", filename);
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch (_) { /* silent */ }
 };
 
 // POST /api/careers
@@ -158,10 +222,11 @@ const apply = async (req, res, next) => {
       `INSERT INTO job_applications
         (career_id, full_name, date_of_birth, phone, email, marital_status, gender,
          id_file_url, cv_file_url, academic_file_url, cover_letter_url, other_docs_url,
+         id_file_name, cv_file_name, academic_file_name, cover_letter_name, other_docs_name,
          reference_1_name, reference_1_email, reference_1_phone,
          reference_2_name, reference_2_email, reference_2_phone,
          reference_3_name, reference_3_email, reference_3_phone)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
        RETURNING id`,
       [
         career_id, full_name, date_of_birth, phone||null, email||null, marital_status, gender,
@@ -170,12 +235,37 @@ const apply = async (req, res, next) => {
         baseUrl + academicFile.filename,
         coverLetterFile ? baseUrl + coverLetterFile.filename : null,
         otherFile       ? baseUrl + otherFile.filename       : null,
+        idFile.originalname,
+        cvFile.originalname,
+        academicFile.originalname,
+        coverLetterFile ? coverLetterFile.originalname : null,
+        otherFile       ? otherFile.originalname       : null,
         reference_1_name||null, reference_1_email||null, reference_1_phone||null,
         reference_2_name||null, reference_2_email||null, reference_2_phone||null,
         reference_3_name||null, reference_3_email||null, reference_3_phone||null,
       ]
     );
     return created(res, { id: result.rows[0].id }, "Application submitted successfully");
+  } catch (err) { next(err); }
+};
+
+// DELETE /api/careers/applications/:id — admin only
+const removeApplication = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+      return badRequest(res, "Invalid application id");
+
+    const result = await query(
+      `DELETE FROM job_applications WHERE id = $1
+       RETURNING id_file_url, cv_file_url, academic_file_url, cover_letter_url, other_docs_url`,
+      [id]
+    );
+    if (!result.rows.length) return notFound(res, "Application not found");
+
+    for (const url of Object.values(result.rows[0])) deleteApplicationFile(url);
+
+    return success(res, { id }, "Application deleted");
   } catch (err) { next(err); }
 };
 
@@ -188,4 +278,4 @@ const remove = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { getAll, getOne, create, update, remove, apply };
+module.exports = { getAll, getOne, getApplications, getApplication, create, update, remove, removeApplication, apply };
