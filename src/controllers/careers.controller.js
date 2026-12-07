@@ -42,7 +42,7 @@ const getOne = async (req, res, next) => {
 // GET /api/careers/applications — admin list of applicants
 const getApplications = async (req, res, next) => {
   try {
-    const { career_id, page = 1, limit = 10 } = req.query;
+    const { career_id, has_read, page = 1, limit = 10 } = req.query;
     const { offset, limit: lim, page: p } = paginate(page, limit);
 
     const conditions = [];
@@ -50,6 +50,7 @@ const getApplications = async (req, res, next) => {
     let i = 1;
 
     if (career_id) { conditions.push(`ja.career_id = $${i++}`); params.push(career_id); }
+    if (has_read !== undefined) { conditions.push(`ja.has_read = $${i++}`); params.push(has_read === "true"); }
 
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const count = await query(`SELECT COUNT(*) FROM job_applications ja ${where}`, params);
@@ -88,6 +89,22 @@ const getApplication = async (req, res, next) => {
     );
     if (!result.rows.length) return notFound(res, "Application not found");
     return success(res, result.rows[0]);
+  } catch (err) { next(err); }
+};
+
+// PATCH /api/careers/applications/:id/read — mark application as (un)read
+const markApplicationRead = async (req, res, next) => {
+  try {
+    const hasRead = req.body && typeof req.body.has_read === "boolean" ? req.body.has_read : true;
+    const result = await query(
+      `UPDATE job_applications
+          SET has_read = $1
+        WHERE id = $2
+        RETURNING id, has_read`,
+      [hasRead, req.params.id]
+    );
+    if (!result.rows.length) return notFound(res, "Application not found");
+    return success(res, result.rows[0], hasRead ? "Application marked as read" : "Application marked as unread");
   } catch (err) { next(err); }
 };
 
@@ -278,4 +295,4 @@ const remove = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { getAll, getOne, getApplications, getApplication, create, update, remove, removeApplication, apply };
+module.exports = { getAll, getOne, getApplications, getApplication, markApplicationRead, create, update, remove, removeApplication, apply };

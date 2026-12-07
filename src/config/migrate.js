@@ -441,6 +441,7 @@ const migrate = async () => {
         academic_file_name  VARCHAR(500),
         cover_letter_name   VARCHAR(500),
         other_docs_name     VARCHAR(500),
+        has_read            BOOLEAN NOT NULL DEFAULT FALSE,
         created_at          TIMESTAMPTZ DEFAULT NOW()
       );
     `);
@@ -456,6 +457,12 @@ const migrate = async () => {
         ADD COLUMN IF NOT EXISTS academic_file_name VARCHAR(500),
         ADD COLUMN IF NOT EXISTS cover_letter_name  VARCHAR(500),
         ADD COLUMN IF NOT EXISTS other_docs_name    VARCHAR(500);
+    `);
+
+    // ── Job Applications: add has_read flag (idempotent) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ADD COLUMN IF NOT EXISTS has_read BOOLEAN NOT NULL DEFAULT FALSE;
     `);
 
     // ── DIGITAL SERVICES ───────────────────────────────────────
