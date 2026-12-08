@@ -225,6 +225,14 @@ const apply = async (req, res, next) => {
     if (!phone && !email)
       return res.status(400).json({ success: false, message: "Phone or Email is required" });
 
+    // All 3 references are required
+    if (!reference_1_name || !reference_1_email || !reference_1_phone)
+      return res.status(400).json({ success: false, message: "Reference 1 (name, email, and phone) is required" });
+    if (!reference_2_name || !reference_2_email || !reference_2_phone)
+      return res.status(400).json({ success: false, message: "Reference 2 (name, email, and phone) is required" });
+    if (!reference_3_name || !reference_3_email || !reference_3_phone)
+      return res.status(400).json({ success: false, message: "Reference 3 (name, email, and phone) is required" });
+
     const idFile          = req.files?.id_copy?.[0];
     const cvFile          = req.files?.cv?.[0];
     const academicFile    = req.files?.academic_paper?.[0];
@@ -257,9 +265,9 @@ const apply = async (req, res, next) => {
         academicFile.originalname,
         coverLetterFile ? coverLetterFile.originalname : null,
         otherFile       ? otherFile.originalname       : null,
-        reference_1_name||null, reference_1_email||null, reference_1_phone||null,
-        reference_2_name||null, reference_2_email||null, reference_2_phone||null,
-        reference_3_name||null, reference_3_email||null, reference_3_phone||null,
+        reference_1_name, reference_1_email, reference_1_phone,
+        reference_2_name, reference_2_email, reference_2_phone,
+        reference_3_name, reference_3_email, reference_3_phone,
       ]
     );
     return created(res, { id: result.rows[0].id }, "Application submitted successfully");
