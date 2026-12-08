@@ -441,6 +441,7 @@ const migrate = async () => {
         academic_file_name  VARCHAR(500),
         cover_letter_name   VARCHAR(500),
         other_docs_name     VARCHAR(500),
+        has_read            BOOLEAN NOT NULL DEFAULT FALSE,
         created_at          TIMESTAMPTZ DEFAULT NOW()
       );
     `);
@@ -456,6 +457,12 @@ const migrate = async () => {
         ADD COLUMN IF NOT EXISTS academic_file_name VARCHAR(500),
         ADD COLUMN IF NOT EXISTS cover_letter_name  VARCHAR(500),
         ADD COLUMN IF NOT EXISTS other_docs_name    VARCHAR(500);
+    `);
+
+    // ── Job Applications: add has_read flag (idempotent) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ADD COLUMN IF NOT EXISTS has_read BOOLEAN NOT NULL DEFAULT FALSE;
     `);
 
     // ── DIGITAL SERVICES ───────────────────────────────────────
@@ -534,6 +541,31 @@ const migrate = async () => {
     await client.query(`
       ALTER TABLE other_services
         ALTER COLUMN interest_rate DROP NOT NULL;
+    `);
+
+    // ── Job Applications: make all 3 references required (NOT NULL) ──
+    await client.query(`
+      UPDATE job_applications SET reference_1_name  = 'N/A' WHERE reference_1_name  IS NULL;
+      UPDATE job_applications SET reference_1_email = 'N/A' WHERE reference_1_email IS NULL;
+      UPDATE job_applications SET reference_1_phone = 'N/A' WHERE reference_1_phone IS NULL;
+      UPDATE job_applications SET reference_2_name  = 'N/A' WHERE reference_2_name  IS NULL;
+      UPDATE job_applications SET reference_2_email = 'N/A' WHERE reference_2_email IS NULL;
+      UPDATE job_applications SET reference_2_phone = 'N/A' WHERE reference_2_phone IS NULL;
+      UPDATE job_applications SET reference_3_name  = 'N/A' WHERE reference_3_name  IS NULL;
+      UPDATE job_applications SET reference_3_email = 'N/A' WHERE reference_3_email IS NULL;
+      UPDATE job_applications SET reference_3_phone = 'N/A' WHERE reference_3_phone IS NULL;
+    `);
+    await client.query(`
+      ALTER TABLE job_applications
+        ALTER COLUMN reference_1_name  SET NOT NULL,
+        ALTER COLUMN reference_1_email SET NOT NULL,
+        ALTER COLUMN reference_1_phone SET NOT NULL,
+        ALTER COLUMN reference_2_name  SET NOT NULL,
+        ALTER COLUMN reference_2_email SET NOT NULL,
+        ALTER COLUMN reference_2_phone SET NOT NULL,
+        ALTER COLUMN reference_3_name  SET NOT NULL,
+        ALTER COLUMN reference_3_email SET NOT NULL,
+        ALTER COLUMN reference_3_phone SET NOT NULL;
     `);
 
     await client.query("COMMIT");
