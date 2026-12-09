@@ -3,9 +3,10 @@ const { body } = require("express-validator");
 const multer = require("multer");
 const path = require("path");
 const ctrl = require("../controllers/careers.controller");
-const { protect, editorOrAdmin, adminOnly, hrOrAdmin, editorHrOrAdmin } = require("../middleware/auth");
+const { protect, hrOrAdmin, editorHrOrAdmin } = require("../middleware/auth");
 const { validate } = require("../middleware/errorHandler");
 
+// ─── file upload (applications) ───────────────────────────────────────────────
 const appStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, path.join(__dirname, "..", "..", "uploads")),
   filename: (req, file, cb) => {
@@ -18,58 +19,54 @@ const appUpload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const allowed = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg"];
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (allowed.includes(ext)) return cb(null, true);
-    cb(new Error(`File type ${ext} not allowed`));
+    if (allowed.includes(path.extname(file.originalname).toLowerCase())) return cb(null, true);
+    cb(new Error(`File type ${path.extname(file.originalname)} not allowed`));
   },
 });
 
-// Admin / HR — must come before /:id param routes
-router.get("/applications",      protect, editorHrOrAdmin, ctrl.getApplications);
-router.get("/applications/:id",  protect, editorHrOrAdmin, ctrl.getApplication);
-router.patch("/applications/:id/read", protect, editorHrOrAdmin, ctrl.markApplicationRead);
-router.delete("/applications/:id", protect, hrOrAdmin,     ctrl.removeApplication);
+// ─── application routes (must come before /:id) ───────────────────────────────
+router.get(   "/applications",          protect, editorHrOrAdmin, ctrl.getApplications);
+router.get(   "/applications/:id",      protect, editorHrOrAdmin, ctrl.getApplication);
+router.patch( "/applications/:id/read", protect, editorHrOrAdmin, ctrl.markApplicationRead);
+router.delete("/applications/:id",      protect, hrOrAdmin,       ctrl.removeApplication);
 
-// Public
+// ─── public ───────────────────────────────────────────────────────────────────
 router.get("/",    ctrl.getAll);
 router.get("/:id", ctrl.getOne);
+
 router.post("/apply", (req, res, next) => {
   appUpload.fields([
-    { name: "id_copy", maxCount: 1 },
-    { name: "cv", maxCount: 1 },
-    { name: "academic_paper", maxCount: 1 },
-    { name: "cover_letter", maxCount: 1 },
-    { name: "other_documents", maxCount: 1 },
+    { name: "id_copy",          maxCount: 1 },
+    { name: "cv",               maxCount: 1 },
+    { name: "academic_paper",   maxCount: 1 },
+    { name: "cover_letter",     maxCount: 1 },
+    { name: "other_documents",  maxCount: 1 },
   ])(req, res, err => {
-    if (err instanceof multer.MulterError)
-      return res.status(400).json({ success: false, message: err.message });
-    if (err)
-      return res.status(400).json({ success: false, message: err.message });
+    if (err instanceof multer.MulterError) return res.status(400).json({ success: false, message: err.message });
+    if (err)                               return res.status(400).json({ success: false, message: err.message });
     next();
   });
 }, ctrl.apply);
 
-// Protected (jobs — admin, editor, or HR)
+// ─── protected (admin / editor / HR) ─────────────────────────────────────────
 router.post("/", protect, editorHrOrAdmin, [
-  body("title").trim().notEmpty().withMessage("Job title is required"),
-  body("department").trim().notEmpty().withMessage("Department is required"),
-  body("employment_type")
-    .optional()
-    .isIn(["full-time","part-time","contract","internship"])
-    .withMessage("Invalid employment type"),
-  body("deadline").optional().isDate().withMessage("Invalid date format"),
-  body("max_age").optional({ nullable: true }).isInt({ min: 18, max: 99 }).withMessage("max_age must be between 18 and 99"),
-  body("salary_range").optional({ nullable: true }).isString(),
-  body("requirements").optional({ nullable: true }).isArray().withMessage("requirements must be an array"),
-  body("benefits").optional({ nullable: true }).isArray().withMessage("benefits must be an array"),
-  body("key_deliverables").optional({ nullable: true }).isArray().withMessage("key_deliverables must be an array"),
-  body("skills_competencies").optional({ nullable: true }).isArray().withMessage("skills_competencies must be an array"),
-  body("personal_attributes").optional({ nullable: true }).isArray().withMessage("personal_attributes must be an array"),
-  body("application_procedures").optional({ nullable: true }).isString(),
+  body("notice_number").trim().notEmpty().withMessage("Notice number is required"),
+  body("position_title").trim().notEmpty().withMessage("Position title is required"),
+  body("employment_period").trim().notEmpty().withMessage("Employment period is required"),
+  body("staff_count").optional({ nullable: true }).isInt({ min: 1 }).withMessage("staff_count must be a positive integer"),
+  body("deadline").optional({ nullable: true }).isDate().withMessage("Invalid deadline date"),
+  body("publication_date").optional({ nullable: true }).isDate().withMessage("Invalid publication date"),
+  body("status").optional().isIn(["active", "inactive", "draft"]).withMessage("Invalid status"),
+  body("locations").optional().isArray().withMessage("locations must be an array"),
+  body("locations.*.area_name").if(body("locations").exists()).trim().notEmpty().withMessage("Each location must have an area_name"),
+  body("responsibilities").optional().isArray().withMessage("responsibilities must be an array"),
+  body("goals").optional().isArray().withMessage("goals must be an array"),
+  body("skills").optional().isArray().withMessage("skills must be an array"),
+  body("requirements").optional().isArray().withMessage("requirements must be an array"),
   validate,
 ], ctrl.create);
 
 router.put(   "/:id", protect, editorHrOrAdmin, ctrl.update);
-router.delete("/:id", protect, hrOrAdmin,      ctrl.remove);
+router.delete("/:id", protect, hrOrAdmin,       ctrl.remove);
 
 module.exports = router;

@@ -560,6 +560,74 @@ const migrate = async () => {
         ALTER COLUMN interest_rate DROP NOT NULL;
     `);
 
+    // ── JOB POSTINGS (replaces careers) ───────────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS job_postings (
+        id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        notice_number     VARCHAR(50)  NOT NULL,
+        notice_intro      TEXT,
+        position_title    VARCHAR(200) NOT NULL,
+        staff_count       INTEGER,
+        employment_period VARCHAR(150) NOT NULL,
+        job_purpose       TEXT,
+        deadline          DATE,
+        publication_date  DATE,
+        status            VARCHAR(20)  NOT NULL DEFAULT 'active',
+        is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
+        published_at      TIMESTAMPTZ,
+        created_by        UUID REFERENCES users(id),
+        created_at        TIMESTAMPTZ DEFAULT NOW(),
+        updated_at        TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS job_posting_locations (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        job_posting_id  UUID NOT NULL REFERENCES job_postings(id) ON DELETE CASCADE,
+        area_name       VARCHAR(250) NOT NULL,
+        office_description TEXT,
+        sort_order      INTEGER DEFAULT 0
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS job_posting_sections (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        job_posting_id  UUID NOT NULL REFERENCES job_postings(id) ON DELETE CASCADE,
+        section_type    VARCHAR(50)  NOT NULL
+                          CHECK (section_type IN ('responsibilities','goals','skills','requirements')),
+        content         TEXT NOT NULL,
+        sort_order      INTEGER DEFAULT 0
+      );
+    `);
+
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_job_postings_active  ON job_postings(is_active);
+      CREATE INDEX IF NOT EXISTS idx_job_postings_status  ON job_postings(status);
+      CREATE INDEX IF NOT EXISTS idx_job_locs_posting     ON job_posting_locations(job_posting_id);
+      CREATE INDEX IF NOT EXISTS idx_job_secs_posting     ON job_posting_sections(job_posting_id);
+      CREATE INDEX IF NOT EXISTS idx_job_secs_type        ON job_posting_sections(section_type);
+    `);
+
+    // ── job_applications: add job_posting_id column (keeps career_id for back-compat) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ADD COLUMN IF NOT EXISTS job_posting_id UUID REFERENCES job_postings(id) ON DELETE CASCADE;
+    `);
+
+    // ── job_applications: make career_id nullable (no longer the primary FK) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ALTER COLUMN career_id DROP NOT NULL;
+    `);
+
+    // ── job_applications: make career_id nullable (new submissions use job_posting_id) ──
+    await client.query(`
+      ALTER TABLE job_applications
+        ALTER COLUMN career_id DROP NOT NULL;
+    `);
+
     // ── Job Applications: make all 3 references required (NOT NULL) ──
     await client.query(`
       UPDATE job_applications SET reference_1_name  = 'N/A' WHERE reference_1_name  IS NULL;
