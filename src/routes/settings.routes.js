@@ -41,8 +41,15 @@ router.delete("/toggles/:key", protect, adminOnly, ctrl.removeToggle);
 
 /* ── USER MANAGEMENT (admin only) ── */
 router.get(   "/users",      protect, adminOnly, ctrl.getAllUsers);
+router.post(  "/users",      protect, adminOnly, [
+  body("name").trim().notEmpty().withMessage("Name is required"),
+  body("email").isEmail().normalizeEmail().withMessage("Valid email required"),
+  body("password").isLength({ min: 8 }).withMessage("Password must be at least 8 characters"),
+  body("role").optional().isIn(["admin","editor","hr","member"]),
+  validate,
+], ctrl.createUser);
 router.put(   "/users/:id",  protect, adminOnly, [
-  body("role").optional().isIn(["admin","editor","member"]),
+  body("role").optional().isIn(["admin","editor","hr","member"]),
   body("is_active").optional().isBoolean(),
   validate,
 ], ctrl.updateUser);

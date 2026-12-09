@@ -2,7 +2,7 @@ const path   = require("path");
 const multer = require("multer");
 const router = require("express").Router();
 const ctrl   = require("../controllers/examResults.controller");
-const { protect, adminOnly } = require("../middleware/auth");
+const { protect, hrOrAdmin } = require("../middleware/auth");
 
 // ── Multer: save to /uploads, allow PDF + common doc types ──
 const storage = multer.diskStorage({
@@ -39,9 +39,9 @@ const uploadSingle = (req, res, next) => {
 // ── Public ───────────────────────────────────────────────────
 router.get("/", ctrl.getAll);
 
-// ── Admin-protected ──────────────────────────────────────────
-router.post(  "/",    protect, adminOnly, uploadSingle, ctrl.create);
-router.put(   "/:id", protect, adminOnly, uploadSingle, ctrl.update);
-router.delete("/:id", protect, adminOnly,               ctrl.remove);
+// ── Admin / HR-protected ─────────────────────────────────────
+router.post(  "/",    protect, hrOrAdmin, uploadSingle, ctrl.create);
+router.put(   "/:id", protect, hrOrAdmin, uploadSingle, ctrl.update);
+router.delete("/:id", protect, hrOrAdmin,               ctrl.remove);
 
 module.exports = router;

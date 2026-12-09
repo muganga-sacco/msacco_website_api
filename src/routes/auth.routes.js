@@ -14,7 +14,7 @@ router.post("/register", [
   body("name").trim().notEmpty().withMessage("Name is required"),
   body("email").isEmail().normalizeEmail().withMessage("Valid email required"),
   passwordRules,
-  body("role").optional().isIn(["member", "editor"]).withMessage("Invalid role"),
+  body("role").optional().isIn(["member"]).withMessage("Invalid role"),
   validate,
 ], ctrl.register);
 

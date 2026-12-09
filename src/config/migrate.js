@@ -4,13 +4,30 @@ const { pool } = require("./db");
 const migrate = async () => {
   const client = await pool.connect();
   try {
+    // ── Add 'hr' to user_role enum (idempotent) ────────────────
+    // ALTER TYPE ... ADD VALUE cannot run inside the migration
+    // transaction on this setup, so run it on its own connection.
+    // Safe to re-run: the DO block checks whether 'hr' already exists.
+    await pool.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_enum e
+          JOIN pg_type t ON t.oid = e.enumtypid
+          WHERE t.typname = 'user_role' AND e.enumlabel = 'hr'
+        ) THEN
+          ALTER TYPE user_role ADD VALUE 'hr';
+        END IF;
+      END $$;
+    `);
+    console.log("✓ user_role enum includes 'hr'");
+
     await client.query("BEGIN");
     console.log("🔄 Running migrations...");
 
     // ── ENUMS ──────────────────────────────────────────────────
     await client.query(`
       DO $$ BEGIN
-        CREATE TYPE user_role AS ENUM ('admin', 'editor', 'member');
+        CREATE TYPE user_role AS ENUM ('admin', 'editor', 'hr', 'member');
       EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
       DO $$ BEGIN

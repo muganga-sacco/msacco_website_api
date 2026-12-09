@@ -1,4 +1,5 @@
 const { query } = require("../config/db");
+const bcrypt = require("bcryptjs");
 const { success, created, notFound, badRequest } = require("../utils/response");
 
 /* ── SITE SETTINGS ─────────────────────────────────── */
@@ -196,11 +197,28 @@ const removeUser = async (req, res, next) => {
     return success(res, {}, "User deleted");
   } catch (err) { next(err); }
 };
+const createUser = async (req, res, next) => {
+  try {
+    const { name, email, password, role = "member" } = req.body;
+
+    const exists = await query("SELECT id FROM users WHERE email = $1", [email]);
+    if (exists.rows.length) return badRequest(res, "Email already registered");
+
+    const hashed = await bcrypt.hash(password, 12);
+    const result = await query(
+      `INSERT INTO users (name, email, password, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, email, role, is_active, created_at`,
+      [name, email, hashed, role]
+    );
+    return created(res, result.rows[0], "User created");
+  } catch (err) { next(err); }
+};
 
 module.exports = {
   getSiteSettings, upsertSiteSettings,
   getAllSocials, createSocial, updateSocial, removeSocial,
   getAllBanners, createBanner, updateBanner, removeBanner,
   getAllToggles, getToggle, createToggle, updateToggle, removeToggle,
-  getAllUsers, updateUser, removeUser,
+  getAllUsers, createUser, updateUser, removeUser,
 };
