@@ -40,8 +40,10 @@ const authorize = (...roles) => (req, res, next) => {
 };
 
 // Shorthand guards
-const adminOnly   = authorize("admin");
-const editorOrAdmin = authorize("admin", "editor");
+const adminOnly      = authorize("admin");
+const editorOrAdmin  = authorize("admin", "editor");
+const hrOrAdmin      = authorize("admin", "hr");          // HR + admin (full careers access)
+const editorHrOrAdmin = authorize("admin", "editor", "hr"); // editor/HR/admin
 
 // Optional auth — attaches user if token present but doesn't block
 const optionalAuth = async (req, res, next) => {
@@ -60,4 +62,4 @@ const optionalAuth = async (req, res, next) => {
   next();
 };
 
-module.exports = { protect, authorize, adminOnly, editorOrAdmin, optionalAuth };
+module.exports = { protect, authorize, adminOnly, editorOrAdmin, hrOrAdmin, editorHrOrAdmin, optionalAuth };

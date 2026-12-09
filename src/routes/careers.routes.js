@@ -3,7 +3,7 @@ const { body } = require("express-validator");
 const multer = require("multer");
 const path = require("path");
 const ctrl = require("../controllers/careers.controller");
-const { protect, editorOrAdmin, adminOnly } = require("../middleware/auth");
+const { protect, editorOrAdmin, adminOnly, hrOrAdmin, editorHrOrAdmin } = require("../middleware/auth");
 const { validate } = require("../middleware/errorHandler");
 
 const appStorage = multer.diskStorage({
@@ -24,11 +24,11 @@ const appUpload = multer({
   },
 });
 
-// Admin — must come before /:id param routes
-router.get("/applications",      protect, editorOrAdmin, ctrl.getApplications);
-router.get("/applications/:id",  protect, editorOrAdmin, ctrl.getApplication);
-router.patch("/applications/:id/read", protect, editorOrAdmin, ctrl.markApplicationRead);
-router.delete("/applications/:id", protect, adminOnly,     ctrl.removeApplication);
+// Admin / HR — must come before /:id param routes
+router.get("/applications",      protect, editorHrOrAdmin, ctrl.getApplications);
+router.get("/applications/:id",  protect, editorHrOrAdmin, ctrl.getApplication);
+router.patch("/applications/:id/read", protect, editorHrOrAdmin, ctrl.markApplicationRead);
+router.delete("/applications/:id", protect, hrOrAdmin,     ctrl.removeApplication);
 
 // Public
 router.get("/",    ctrl.getAll);
@@ -49,8 +49,8 @@ router.post("/apply", (req, res, next) => {
   });
 }, ctrl.apply);
 
-// Protected
-router.post("/", protect, editorOrAdmin, [
+// Protected (jobs — admin, editor, or HR)
+router.post("/", protect, editorHrOrAdmin, [
   body("title").trim().notEmpty().withMessage("Job title is required"),
   body("department").trim().notEmpty().withMessage("Department is required"),
   body("employment_type")
@@ -69,7 +69,7 @@ router.post("/", protect, editorOrAdmin, [
   validate,
 ], ctrl.create);
 
-router.put(   "/:id", protect, editorOrAdmin, ctrl.update);
-router.delete("/:id", protect, adminOnly,     ctrl.remove);
+router.put(   "/:id", protect, editorHrOrAdmin, ctrl.update);
+router.delete("/:id", protect, hrOrAdmin,      ctrl.remove);
 
 module.exports = router;

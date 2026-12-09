@@ -30,6 +30,17 @@ const errorHandler = (err, req, res, next) => {
     return badRequest(res, `${err.column} is required`);
   }
 
+  // PostgreSQL check constraint violation (e.g. invalid role value)
+  if (err.code === "23514") {
+    const detail = err.constraint || err.message;
+    return badRequest(res, `Value rejected by constraint: ${detail}`);
+  }
+
+  // PostgreSQL invalid text representation (e.g. string sent where boolean/uuid expected)
+  if (err.code === "22P02") {
+    return badRequest(res, "Invalid value format for one of the fields");
+  }
+
   // JWT errors
   if (err.name === "JsonWebTokenError") return error(res, "Invalid token", 401);
   if (err.name === "TokenExpiredError") return error(res, "Token expired", 401);

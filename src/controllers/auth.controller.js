@@ -6,7 +6,7 @@ const { success, created, error, unauthorized, badRequest } = require("../utils/
 // POST /api/auth/register
 const register = async (req, res, next) => {
   try {
-    const { name, email, password, role = "member" } = req.body;
+    const { name, email, password } = req.body;
 
     const exists = await query("SELECT id FROM users WHERE email = $1", [email]);
     if (exists.rows.length) return badRequest(res, "Email already registered");
@@ -16,7 +16,7 @@ const register = async (req, res, next) => {
       `INSERT INTO users (name, email, password, role)
        VALUES ($1, $2, $3, $4)
        RETURNING id, name, email, role, created_at`,
-      [name, email, hashed, role === "admin" ? "member" : role] // prevent self-elevation to admin
+      [name, email, hashed, "member"] // roles are assigned by admins only; never trusted from public input
     );
 
     const user = result.rows[0];
