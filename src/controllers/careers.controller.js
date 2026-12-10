@@ -17,7 +17,9 @@ const hydrate = async (rows) => {
       [ids]
     ),
     query(
-      `SELECT * FROM job_posting_sections WHERE job_posting_id = ANY($1) ORDER BY sort_order`,
+      `SELECT * FROM job_posting_sections
+       WHERE job_posting_id = ANY($1)
+       ORDER BY COALESCE(group_sort, 0), sort_order`,
       [ids]
     ),
   ]);
@@ -29,20 +31,65 @@ const hydrate = async (rows) => {
   });
 
   const secMap = {};
+  const respGroups = {};
   secRes.rows.forEach(s => {
+    if (s.section_type === "responsibilities") {
+      if (!respGroups[s.job_posting_id]) respGroups[s.job_posting_id] = [];
+      const list = respGroups[s.job_posting_id];
+      const title = s.group_title || "";
+      const sort = s.group_sort ?? 0;
+      const last = list[list.length - 1];
+      if (last && last.title === title && last.sort === sort) last.items.push(s.content);
+      else list.push({ title, items: [s.content], sort });
+      return;
+    }
     if (!secMap[s.job_posting_id]) secMap[s.job_posting_id] = {};
     if (!secMap[s.job_posting_id][s.section_type]) secMap[s.job_posting_id][s.section_type] = [];
     secMap[s.job_posting_id][s.section_type].push(s.content);
   });
 
-  return rows.map(r => ({
-    ...r,
-    locations:       locMap[r.id] || [],
-    responsibilities: secMap[r.id]?.responsibilities || [],
-    goals:            secMap[r.id]?.goals            || [],
-    skills:           secMap[r.id]?.skills           || [],
-    requirements:     secMap[r.id]?.requirements     || [],
-  }));
+  return rows.map(r => {
+    const groups = (respGroups[r.id] || []).map(({ title, items }) => ({ title, items }));
+    return {
+      ...r,
+      locations:       locMap[r.id] || [],
+      responsibility_groups: groups,
+      responsibilities: groups.flatMap(g => g.items),
+      goals:            secMap[r.id]?.goals            || [],
+      skills:           secMap[r.id]?.skills           || [],
+      requirements:     secMap[r.id]?.requirements     || [],
+    };
+  });
+};
+
+/** Turn admin input into titled responsibility groups. A blank title is a plain list. */
+const asResponsibilityGroups = (responsibilityGroups, responsibilities) => {
+  if (Array.isArray(responsibilityGroups)) {
+    return responsibilityGroups
+      .map((g, idx) => ({
+        title: String(g?.title || "").trim(),
+        items: (Array.isArray(g?.items) ? g.items : []).map(s => String(s).trim()).filter(Boolean),
+        sort: idx,
+      }))
+      .filter(g => g.items.length);
+  }
+  const items = (responsibilities || []).map(s => String(s).trim()).filter(Boolean);
+  return items.length ? [{ title: "", items, sort: 0 }] : [];
+};
+
+const rowsToResponsibilityGroups = (rows) => {
+  const groups = [];
+  rows.forEach(r => {
+    const title = r.group_title || "";
+    const sort = r.group_sort ?? 0;
+    let group = groups.find(g => g.title === title && g.sort === sort);
+    if (!group) {
+      group = { title, items: [], sort };
+      groups.push(group);
+    }
+    group.items.push(r.content);
+  });
+  return groups.sort((a, b) => a.sort - b.sort);
 };
 
 /** Upsert locations for a job posting inside an already-open client */
@@ -62,7 +109,21 @@ const saveLocations = async (client, jobId, locations) => {
 /** Upsert bullet sections for a job posting inside an already-open client */
 const saveSections = async (client, jobId, sections) => {
   await client.query(`DELETE FROM job_posting_sections WHERE job_posting_id = $1`, [jobId]);
-  const types = ["responsibilities", "goals", "skills", "requirements"];
+
+  const groups = asResponsibilityGroups(sections.responsibility_groups, sections.responsibilities);
+  let order = 0;
+  for (const group of groups) {
+    for (const item of group.items) {
+      await client.query(
+        `INSERT INTO job_posting_sections
+           (job_posting_id, section_type, content, sort_order, group_title, group_sort)
+         VALUES ($1, 'responsibilities', $2, $3, $4, $5)`,
+        [jobId, item, order++, group.title || null, group.sort]
+      );
+    }
+  }
+
+  const types = ["goals", "skills", "requirements"];
   for (const type of types) {
     const items = sections[type] || [];
     for (let i = 0; i < items.length; i++) {
@@ -120,10 +181,11 @@ const create = async (req, res, next) => {
   const client = await pool.connect();
   try {
     const {
-      notice_number, notice_intro, position_title, staff_count,
+      notice_number, notice_intro, notice, position_title, department, staff_count,
       employment_period, job_purpose, deadline, publication_date,
       status = "active",
       locations = [],
+      responsibility_groups,
       responsibilities = [], goals = [], skills = [], requirements = [],
     } = req.body;
 
@@ -133,14 +195,14 @@ const create = async (req, res, next) => {
 
     const result = await client.query(
       `INSERT INTO job_postings (
-         notice_number, notice_intro, position_title, staff_count,
+         notice_number, notice_intro, notice, position_title, department, staff_count,
          employment_period, job_purpose, deadline, publication_date,
          status, published_at, created_by
        )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING *`,
       [
-        notice_number, notice_intro, position_title, staff_count || null,
+        notice_number, notice_intro, notice || null, position_title, department || null, staff_count || null,
         employment_period, job_purpose || null, deadline || null,
         publication_date || null, status, publishedAt, req.user.id,
       ]
@@ -148,7 +210,7 @@ const create = async (req, res, next) => {
 
     const job = result.rows[0];
     await saveLocations(client, job.id, locations);
-    await saveSections(client, job.id, { responsibilities, goals, skills, requirements });
+    await saveSections(client, job.id, { responsibility_groups, responsibilities, goals, skills, requirements });
 
     await client.query("COMMIT");
 
@@ -168,10 +230,11 @@ const update = async (req, res, next) => {
   const client = await pool.connect();
   try {
     const {
-      notice_number, notice_intro, position_title, staff_count,
+      notice_number, notice_intro, notice, position_title, department, staff_count,
       employment_period, job_purpose, deadline, publication_date,
       status, is_active,
       locations,
+      responsibility_groups,
       responsibilities, goals, skills, requirements,
     } = req.body;
 
@@ -181,19 +244,21 @@ const update = async (req, res, next) => {
       `UPDATE job_postings SET
          notice_number     = COALESCE($1,  notice_number),
          notice_intro      = COALESCE($2,  notice_intro),
-         position_title    = COALESCE($3,  position_title),
-         staff_count       = COALESCE($4,  staff_count),
-         employment_period = COALESCE($5,  employment_period),
-         job_purpose       = COALESCE($6,  job_purpose),
-         deadline          = COALESCE($7,  deadline),
-         publication_date  = COALESCE($8,  publication_date),
-         status            = COALESCE($9,  status),
-         is_active         = COALESCE($10, is_active),
+         notice            = COALESCE($3,  notice),
+         position_title    = COALESCE($4,  position_title),
+         department        = COALESCE($5,  department),
+         staff_count       = COALESCE($6,  staff_count),
+         employment_period = COALESCE($7,  employment_period),
+         job_purpose       = COALESCE($8,  job_purpose),
+         deadline          = COALESCE($9,  deadline),
+         publication_date  = COALESCE($10, publication_date),
+         status            = COALESCE($11, status),
+         is_active         = COALESCE($12, is_active),
          updated_at        = NOW()
-       WHERE id = $11
+       WHERE id = $13
        RETURNING *`,
       [
-        notice_number, notice_intro, position_title,
+        notice_number, notice_intro, notice, position_title, department,
         staff_count ?? null,
         employment_period, job_purpose,
         deadline ?? null, publication_date ?? null,
@@ -210,22 +275,32 @@ const update = async (req, res, next) => {
     const job = result.rows[0];
 
     if (locations !== undefined)       await saveLocations(client, job.id, locations);
-    if (responsibilities !== undefined ||
+    if (responsibility_groups !== undefined ||
+        responsibilities !== undefined ||
         goals !== undefined            ||
         skills !== undefined           ||
         requirements !== undefined) {
-      // only re-save section types that were actually sent
       const existing = await client.query(
-        `SELECT section_type, content, sort_order FROM job_posting_sections WHERE job_posting_id = $1 ORDER BY sort_order`,
+        `SELECT section_type, content, sort_order, group_title, group_sort
+         FROM job_posting_sections
+         WHERE job_posting_id = $1
+         ORDER BY COALESCE(group_sort, 0), sort_order`,
         [job.id]
       );
       const current = {};
+      const currentResp = [];
       existing.rows.forEach(r => {
-        if (!current[r.section_type]) current[r.section_type] = [];
-        current[r.section_type].push(r.content);
+        if (r.section_type === "responsibilities") currentResp.push(r);
+        else {
+          if (!current[r.section_type]) current[r.section_type] = [];
+          current[r.section_type].push(r.content);
+        }
       });
       await saveSections(client, job.id, {
-        responsibilities: responsibilities ?? current.responsibilities ?? [],
+        responsibility_groups: responsibility_groups !== undefined
+          ? responsibility_groups
+          : (responsibilities !== undefined ? undefined : rowsToResponsibilityGroups(currentResp)),
+        responsibilities: responsibility_groups !== undefined ? undefined : responsibilities,
         goals:            goals            ?? current.goals            ?? [],
         skills:           skills           ?? current.skills           ?? [],
         requirements:     requirements     ?? current.requirements     ?? [],
@@ -357,34 +432,39 @@ const apply = async (req, res, next) => {
     const idFile          = req.files?.id_copy?.[0];
     const cvFile          = req.files?.cv?.[0];
     const academicFile    = req.files?.academic_paper?.[0];
+    const certFiles       = req.files?.professional_cert || [];
     const coverLetterFile = req.files?.cover_letter?.[0];
     const otherFile       = req.files?.other_documents?.[0];
 
-    if (!idFile || !cvFile || !academicFile)
-      return badRequest(res, "ID, CV, and Academic paper are required");
+    if (!idFile || !cvFile || !academicFile || !coverLetterFile)
+      return badRequest(res, "ID, CV, academic paper, and cover letter are required");
+    if (certFiles.some(f => path.extname(f.originalname).toLowerCase() !== ".pdf"))
+      return badRequest(res, "Professional qualification certificates must be PDF files");
+    const certs = certFiles.map(f => ({ url: `/uploads/${f.filename}`, name: f.originalname }));
 
     const baseUrl = `/uploads/`;
     const result = await query(
       `INSERT INTO job_applications
          (job_posting_id, full_name, date_of_birth, phone, email, marital_status, gender,
-          id_file_url, cv_file_url, academic_file_url, cover_letter_url, other_docs_url,
+          id_file_url, cv_file_url, academic_file_url, professional_certs, cover_letter_url, other_docs_url,
           id_file_name, cv_file_name, academic_file_name, cover_letter_name, other_docs_name,
           reference_1_name, reference_1_email, reference_1_phone,
           reference_2_name, reference_2_email, reference_2_phone,
           reference_3_name, reference_3_email, reference_3_phone)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
        RETURNING id`,
       [
         job_posting_id, full_name, date_of_birth, phone || null, email || null, marital_status, gender,
         baseUrl + idFile.filename,
         baseUrl + cvFile.filename,
         baseUrl + academicFile.filename,
-        coverLetterFile ? baseUrl + coverLetterFile.filename : null,
+        JSON.stringify(certs),
+        baseUrl + coverLetterFile.filename,
         otherFile       ? baseUrl + otherFile.filename       : null,
         idFile.originalname,
         cvFile.originalname,
         academicFile.originalname,
-        coverLetterFile ? coverLetterFile.originalname : null,
+        coverLetterFile.originalname,
         otherFile       ? otherFile.originalname       : null,
         reference_1_name, reference_1_email, reference_1_phone,
         reference_2_name, reference_2_email, reference_2_phone,
@@ -404,11 +484,16 @@ const removeApplication = async (req, res, next) => {
 
     const result = await query(
       `DELETE FROM job_applications WHERE id = $1
-       RETURNING id_file_url, cv_file_url, academic_file_url, cover_letter_url, other_docs_url`,
+       RETURNING id_file_url, cv_file_url, academic_file_url, professional_cert_url, professional_certs, cover_letter_url, other_docs_url`,
       [id]
     );
     if (!result.rows.length) return notFound(res, "Application not found");
-    for (const url of Object.values(result.rows[0])) deleteApplicationFile(url);
+    const removed = result.rows[0];
+    const certs = Array.isArray(removed.professional_certs) ? removed.professional_certs : [];
+    certs.forEach(cert => deleteApplicationFile(cert?.url));
+    Object.entries(removed).forEach(([key, value]) => {
+      if (key !== "professional_certs" && typeof value === "string") deleteApplicationFile(value);
+    });
     return success(res, { id }, "Application deleted");
   } catch (err) { next(err); }
 };

@@ -465,6 +465,12 @@ const migrate = async () => {
 
     // ── Job Applications: add cover_letter_url (idempotent for existing tables) ──
     await client.query(`ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS cover_letter_url VARCHAR(500)`);
+    await client.query(`
+      ALTER TABLE job_applications
+        ADD COLUMN IF NOT EXISTS professional_cert_url  VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS professional_cert_name VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS professional_certs JSONB NOT NULL DEFAULT '[]';
+    `);
 
     // ── Job Applications: add original file name columns (idempotent) ──
     await client.query(`
@@ -600,6 +606,22 @@ const migrate = async () => {
         content         TEXT NOT NULL,
         sort_order      INTEGER DEFAULT 0
       );
+    `);
+
+    await client.query(`
+      ALTER TABLE job_postings
+        ADD COLUMN IF NOT EXISTS notice TEXT;
+    `);
+
+    await client.query(`
+      ALTER TABLE job_postings
+        ADD COLUMN IF NOT EXISTS department VARCHAR(200);
+    `);
+
+    await client.query(`
+      ALTER TABLE job_posting_sections
+        ADD COLUMN IF NOT EXISTS group_title TEXT,
+        ADD COLUMN IF NOT EXISTS group_sort INTEGER DEFAULT 0;
     `);
 
     await client.query(`

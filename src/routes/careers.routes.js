@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const { body } = require("express-validator");
 const multer = require("multer");
+const fs = require("fs");
 const path = require("path");
 const ctrl = require("../controllers/careers.controller");
 const { protect, hrOrAdmin, editorHrOrAdmin } = require("../middleware/auth");
@@ -8,7 +9,11 @@ const { validate } = require("../middleware/errorHandler");
 
 // ─── file upload (applications) ───────────────────────────────────────────────
 const appStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, path.join(__dirname, "..", "..", "uploads")),
+  destination: (req, file, cb) => {
+    const dir = path.join(__dirname, "..", "..", "uploads");
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
     cb(null, `app-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
@@ -18,9 +23,14 @@ const appUpload = multer({
   storage: appStorage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (file.fieldname === "professional_cert") {
+      if (ext === ".pdf") return cb(null, true);
+      return cb(new Error("Professional qualification certificates must be PDF files"));
+    }
     const allowed = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg"];
-    if (allowed.includes(path.extname(file.originalname).toLowerCase())) return cb(null, true);
-    cb(new Error(`File type ${path.extname(file.originalname)} not allowed`));
+    if (allowed.includes(ext)) return cb(null, true);
+    cb(new Error(`File type ${ext} not allowed`));
   },
 });
 
@@ -39,6 +49,7 @@ router.post("/apply", (req, res, next) => {
     { name: "id_copy",          maxCount: 1 },
     { name: "cv",               maxCount: 1 },
     { name: "academic_paper",   maxCount: 1 },
+    { name: "professional_cert", maxCount: 10 },
     { name: "cover_letter",     maxCount: 1 },
     { name: "other_documents",  maxCount: 1 },
   ])(req, res, err => {
@@ -51,6 +62,9 @@ router.post("/apply", (req, res, next) => {
 // ─── protected (admin / editor / HR) ─────────────────────────────────────────
 router.post("/", protect, editorHrOrAdmin, [
   body("notice_number").trim().notEmpty().withMessage("Notice number is required"),
+  body("notice").optional({ nullable: true }).isString().withMessage("notice must be text"),
+  body("department").optional({ nullable: true }).isString().withMessage("department must be text"),
+  body("responsibility_groups").optional().isArray().withMessage("responsibility_groups must be an array"),
   body("position_title").trim().notEmpty().withMessage("Position title is required"),
   body("employment_period").trim().notEmpty().withMessage("Employment period is required"),
   body("staff_count").optional({ nullable: true }).isInt({ min: 1 }).withMessage("staff_count must be a positive integer"),
