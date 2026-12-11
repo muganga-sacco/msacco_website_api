@@ -5,6 +5,7 @@ const helmet = require("helmet");
 const morgan = require("morgan");
 const compression = require("compression");
 const rateLimit = require("express-rate-limit");
+const fs = require("fs");
 const path = require("path");
 
 const routes = require("./routes");
@@ -77,7 +78,9 @@ app.use("/uploads", (req, res, next) => {
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   next();
 });
-app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
+const uploadsDir = path.join(__dirname, "..", "uploads");
+fs.mkdirSync(uploadsDir, { recursive: true });
+app.use("/uploads", express.static(uploadsDir));
 
 /* ── msacco CHECK ─────────────────────────────────── */
 app.get("/msacco", (req, res) => {

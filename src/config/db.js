@@ -1,5 +1,9 @@
-const { Pool } = require("pg");
+const { Pool, types } = require("pg");
 require("dotenv").config();
+
+// DATE columns are calendar days. Returning them as Date objects shifts the
+// day when the process timezone is ahead of UTC (2026-12-08 → 2026-12-07T22:00:00.000Z).
+types.setTypeParser(1082, (value) => value);
 
 const pool = new Pool({
   host: process.env.DB_HOST || "localhost",
@@ -20,7 +24,6 @@ pool.on("connect", () => {
 
 pool.on("error", (err) => {
   console.error("❌ PostgreSQL error:", err.message);
-  process.exit(-1);
 });
 
 const query = (text, params) => pool.query(text, params);
